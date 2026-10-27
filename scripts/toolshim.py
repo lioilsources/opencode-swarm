@@ -11,7 +11,7 @@ asked for `stream: true`, the shim replays the answer as SSE chunks.
 Only meant for smoke tests of the OpenCode swarm config. Real runs use a vLLM
 started with `--enable-auto-tool-choice --tool-call-parser qwen3_coder|hermes`.
 
-Usage: toolshim.py --upstream http://127.0.0.1:8000/v1 --port 8099 [--log calls.jsonl]
+Usage: toolshim.py --upstream http://127.0.0.1:8000/v1 --port 18099 [--log calls.jsonl]
                    [--ctx 4096]   # clamp max_tokens so prompt+completion fits
 """
 import argparse, json, re, sys, time, uuid, urllib.request, urllib.error
@@ -95,6 +95,16 @@ class H(BaseHTTPRequestHandler):
         stream = bool(body.pop("stream", False))
         body.pop("stream_options", None)
         has_tools = bool(body.get("tools"))
+        if ARGS.slim_tools and has_tools:
+            # Smoke-only: shorten tool descriptions so OpenCode fits a 4k-context server.
+            for t in body["tools"]:
+                f = t.get("function", {})
+                d = f.get("description") or ""
+                if len(d) > ARGS.slim_tools:
+                    f["description"] = d[:ARGS.slim_tools].rsplit(" ", 1)[0] + " ..."
+                for prop in (f.get("parameters") or {}).get("properties", {}).values():
+                    if isinstance(prop, dict) and len(prop.get("description", "")) > 120:
+                        prop["description"] = prop["description"][:120]
         if has_tools:
             body["tool_choice"] = "none"
             body.pop("parallel_tool_calls", None)
@@ -169,9 +179,11 @@ def main():
     global ARGS
     ap = argparse.ArgumentParser()
     ap.add_argument("--upstream", default="http://127.0.0.1:8000/v1")
-    ap.add_argument("--port", type=int, default=8099)
+    ap.add_argument("--port", type=int, default=18099)
     ap.add_argument("--log")
     ap.add_argument("--ctx", type=int, default=0)
+    ap.add_argument("--slim-tools", type=int, default=0,
+                    help="truncate tool descriptions to N chars (smoke tests on tiny contexts only)")
     ap.add_argument("--dump", help="append raw request bodies (jsonl) — debugging only")
     ARGS = ap.parse_args()
     print(f"toolshim :{ARGS.port} -> {ARGS.upstream}", file=sys.stderr)
