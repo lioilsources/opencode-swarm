@@ -1,0 +1,1 @@
+-- Queries for sqlc go here (see sqlc.yaml).

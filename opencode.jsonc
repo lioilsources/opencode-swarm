@@ -1,0 +1,110 @@
+// opencode-swarm — provider + model wiring.
+//
+// Every endpoint and model name comes from environment variables, so the same
+// agent files run against:
+//   * one vLLM serving a single coder model for all roles  (env/single-model.env)
+//   * coder + a different model family for validator/researcher (env/split-models.env)
+//   * anything else OpenAI-compatible (llama.cpp, SGLang, LM Studio, Ollama …)
+// Load a preset with:  set -a; source env/single-model.env; set +a
+//
+// Schema notes (opencode 1.19.x): `provider`, `agent`, `permission` are the keys
+// the runtime actually applies. The JSON schema already lists V2 keys
+// (`providers`, `agents`, `permissions` rule arrays) — they are NOT honoured by
+// the 1.19 runtime yet, so this repo sticks to the working keys.
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  "provider": {
+    // Main endpoint: coder + director (Qwen3-Coder-30B-A3B by default).
+    "vllm": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "vLLM (coder)",
+      "options": {
+        "baseURL": "{env:SWARM_CODER_URL}",
+        "apiKey": "{env:SWARM_API_KEY}",
+        "timeout": 900000
+      },
+      "models": {
+        "coder": {
+          "id": "{env:SWARM_CODER_MODEL}",
+          "name": "Swarm coder",
+          "tool_call": true,
+          "temperature": true,
+          "limit": { "context": {env:SWARM_CODER_CTX}, "output": {env:SWARM_CODER_OUT} },
+          // Qwen3-Coder recommended sampling; sent as extra body fields to vLLM.
+          "options": { "temperature": 0.7, "top_p": 0.8, "top_k": 20, "repetition_penalty": 1.05 }
+        }
+      }
+    },
+
+    // Aux endpoint: validator / researcher / fetcher. In single-model mode it
+    // simply points to the same server and model as `vllm`.
+    "vllm-aux": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "vLLM (aux)",
+      "options": {
+        "baseURL": "{env:SWARM_AUX_URL}",
+        "apiKey": "{env:SWARM_API_KEY}",
+        "timeout": 900000
+      },
+      "models": {
+        "validator": {
+          "id": "{env:SWARM_VALIDATOR_MODEL}",
+          "name": "Swarm validator",
+          "tool_call": true,
+          "limit": { "context": {env:SWARM_AUX_CTX}, "output": {env:SWARM_AUX_OUT} },
+          "options": { "temperature": 0.2, "top_p": 0.9 },
+          // Hybrid-thinking models (Qwen3-32B/8B) honour these; others ignore them.
+          "variants": {
+            "think":   { "chat_template_kwargs": { "enable_thinking": true } },
+            "nothink": { "chat_template_kwargs": { "enable_thinking": false } }
+          }
+        },
+        "researcher": {
+          "id": "{env:SWARM_RESEARCHER_MODEL}",
+          "name": "Swarm researcher",
+          "tool_call": true,
+          "limit": { "context": {env:SWARM_AUX_CTX}, "output": {env:SWARM_AUX_OUT} },
+          "options": { "temperature": 0.6, "top_p": 0.95 },
+          "variants": {
+            "think":   { "chat_template_kwargs": { "enable_thinking": true } },
+            "nothink": { "chat_template_kwargs": { "enable_thinking": false } }
+          }
+        },
+        "fetcher": {
+          "id": "{env:SWARM_FETCHER_MODEL}",
+          "name": "Swarm fetcher",
+          "tool_call": true,
+          "limit": { "context": {env:SWARM_AUX_CTX}, "output": {env:SWARM_AUX_OUT} },
+          "options": { "temperature": 0.3 },
+          "variants": {
+            "think":   { "chat_template_kwargs": { "enable_thinking": true } },
+            "nothink": { "chat_template_kwargs": { "enable_thinking": false } }
+          }
+        }
+      }
+    }
+  },
+
+  "model": "vllm/coder",
+  "small_model": "vllm/coder",
+  "default_agent": "director",
+
+  // Nothing leaves the machine: no share links, no autoupdate pings.
+  "share": "disabled",
+  "autoupdate": false,
+
+  // Global guard rails; per-agent `permission` blocks narrow these further.
+  "permission": {
+    "bash": {
+      "*": "allow",
+      "git push*": "deny",
+      "git remote*": "deny",
+      "sudo *": "deny",
+      "rm -rf /*": "deny",
+      "curl *": "ask",
+      "wget *": "ask"
+    },
+    "external_directory": "ask"
+  }
+}

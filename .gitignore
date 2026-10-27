@@ -1,0 +1,9 @@
+.env
+*.local.env
+research/
+node_modules/
+.dart_tool/
+build/
+native/*.so
+native/*.dylib
+__pycache__/
