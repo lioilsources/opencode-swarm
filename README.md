@@ -138,7 +138,7 @@ after the run), `expected/` (a reference solution) and `check.sh`. `scripts/run-
 
 The swarm is benchmarked on 25 real tasks from public `lioilsources` repositories (reverse-applied historic
 commits with their tests) in six configurations: {solo coder, director + coder, full swarm} × {with, without
-validator}. Harness and task set live in the `tmobile-sandbox` repository (`uc15/bench/`).
+validator}. The harness and the task set are kept in a separate repository.
 
 ## Security model
 
